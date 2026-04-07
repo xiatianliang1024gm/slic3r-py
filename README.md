@@ -80,3 +80,75 @@ Contributions by Henrik Brix Andersen, Vojtech Bubnik, Nicolas Dandrimont, Mark 
 ### How can I invoke Slic3r using the command line?
 
 The command line is documented in the relevant [manual page](https://manual.slic3r.org/advanced/command-line).
+
+### Python entrypoint
+
+This repository now includes a Python migration entrypoint intended to replace the old Perl front door over time while keeping the existing native C++ CLI and core slicing code.
+
+Run it from the repository root:
+
+```bash
+PYTHONPATH=python python -m slic3r --help
+```
+
+Behavior:
+
+* it prefers a built native CLI executable such as `build/src/slic3r`;
+* it can be pointed at a specific native executable with `SLIC3R_NATIVE_CLI=/path/to/slic3r`;
+* it falls back to `slic3r.pl` when no native CLI is available, unless `SLIC3R_ALLOW_PERL_FALLBACK=0` is set.
+
+The Python package also exposes a small programmatic API over the same backend:
+
+```python
+from slic3r import load_config, load_model, slice_to_gcode
+
+config = load_config(
+    ["my-printer.ini"],
+    {"layer_height": 0.2, "fill_density": "15%"},
+)
+model = load_model("cube.stl")
+slice_to_gcode(model, config, "cube.gcode")
+```
+
+Repeated CLI options such as post-processing scripts are supported as structured config data:
+
+```python
+from slic3r import load_config, load_model, slice_to_gcode
+
+config = load_config(
+    ["printer.ini"],
+    repeated_cli_overrides={"post_process": ["first.py", "second.py"]},
+)
+slice_to_gcode(load_model("cube.stl"), config, "cube.gcode")
+```
+
+For non-GUI configuration workflows, the same layer also supports validation and save operations:
+
+```python
+from slic3r import load_config, save_config, validate_config
+
+config = load_config(cli_overrides={"layer_height": 0.2})
+validate_config(config)
+save_config(config, "profile.ini")
+```
+
+An experimental in-process native Python module is also available at build time. It is off by default.
+
+```bash
+cmake -S src -B build -DSLIC3R_BUILD_PYTHON_MODULE=ON
+cmake --build build --target _slic3r_native
+```
+
+If the `_slic3r_native` module is importable, the Python backend will prefer it over spawning the CLI as a subprocess.
+
+When the native module is available, the Python layer now reuses native config/model handles for the common non-GUI path:
+
+* `validate_config()` and `save_config()` can validate/save a loaded native config without rebuilding CLI arguments;
+* `slice_to_gcode()` can slice preloaded native model handles directly through `libslic3r`, including the common single-model transform path and merged multi-model jobs;
+* `apply_transforms()` can also use loaded native model/config handles for geometry operations such as merge, duplicate, rotate, scale, split, repair and cut/cut-grid style exports.
+
+The Python test suite also includes optional native integration tests that cover real native slicing, GCode structure signatures, and configuration-sensitive metric regressions. When `_slic3r_native` is importable on `PYTHONPATH`, run:
+
+```bash
+PYTHONPATH=build:python python -m unittest tests.python.test_native_integration
+```

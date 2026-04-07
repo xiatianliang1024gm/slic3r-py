@@ -37,3 +37,8 @@ gui_test
 slic3r_test
 compile_commands.json
 tags
+
+!python/
+!python/slic3r/
+!python/slic3r/*.py
+__pycache__/

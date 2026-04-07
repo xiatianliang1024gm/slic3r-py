@@ -15,6 +15,7 @@
 #include <cstring>
 #include <iomanip>
 #include <iostream>
+#include <fstream>
 #include <math.h>
 #include <boost/filesystem.hpp>
 #include <boost/nowide/args.hpp>
@@ -36,10 +37,29 @@ main(int argc, char **argv) {
 }
 #endif // BUILD_TEST
 
+int CLI::run(const std::vector<std::string> &args) {
+    std::vector<std::string> storage;
+    storage.reserve(args.size() + 1);
+    storage.emplace_back("slic3r");
+    storage.insert(storage.end(), args.begin(), args.end());
+
+    std::vector<char*> argv;
+    argv.reserve(storage.size());
+    for (std::string &arg : storage)
+        argv.push_back(arg.data());
+
+    return this->run(int(argv.size()), argv.data());
+}
+
 int CLI::run(int argc, char **argv) {
     #ifdef SLIC3R_DEBUG
         slic3r_log->set_level(log_t::DEBUG);
     #endif
+    this->input_files.clear();
+    this->actions.clear();
+    this->transforms.clear();
+    this->models.clear();
+    this->last_outfile.clear();
     // Convert arguments to UTF-8 (needed on Windows).
     // argv then points to memory owned by a.
     boost::nowide::args a(argc, argv);
@@ -54,7 +74,7 @@ int CLI::run(int argc, char **argv) {
     // if any option is unsupported, print usage and abort immediately
     if (!this->config.read_cli(argc, argv, &this->input_files, &opt_order)) {
         this->print_help();
-        exit(EXIT_FAILURE);
+        return EXIT_FAILURE;
     }
     // parse actions and transform options
     for (auto const &opt_key : opt_order) {
@@ -77,7 +97,7 @@ int CLI::run(int argc, char **argv) {
             this->print_config.apply(c);
         } catch (std::exception &e){
             Slic3r::Log::error("CLI") << "Error with the config file '" << file << "': " << e.what() <<std::endl;
-            exit(EXIT_FAILURE);
+            return EXIT_FAILURE;
         }
     }
     
@@ -94,7 +114,7 @@ int CLI::run(int argc, char **argv) {
         this->full_print_config.validate();
     } catch (std::exception &e) {
         Slic3r::Log::error("CLI") << "Config validation error: "<< e.what() << std::endl;
-        exit(EXIT_FAILURE);
+        return EXIT_FAILURE;
     }
     Slic3r::Log::debug("CLI") << "Config validated" << std::endl;
 
@@ -105,7 +125,7 @@ int CLI::run(int argc, char **argv) {
             model = Model::read_from_file(file);
         } catch (std::exception &e) {
             Slic3r::Log::error("CLI") << file << ": " << e.what() << std::endl;
-            exit(EXIT_FAILURE);
+            return EXIT_FAILURE;
         }
         if (model.objects.empty()) {
             Slic3r::Log::error("CLI") << "Error: file is empty: " << file << std::endl;
@@ -197,7 +217,7 @@ int CLI::run(int argc, char **argv) {
             const auto opt = config.opt<ConfigOptionPoint3>(opt_key);
             if (!opt->is_positive_volume()) {
                 Slic3r::Log::error("CLI") << "--scale-to-fit requires a positive volume" << std::endl;
-                exit(EXIT_FAILURE);
+                return EXIT_FAILURE;
             }
             for (auto &model : this->models)
                 for (auto &o : model.objects)
@@ -264,7 +284,7 @@ int CLI::run(int argc, char **argv) {
                 model.repair();
         } else {
 	    Slic3r::Log::error("CLI") << " option not implemented yet: " << opt_key << std::endl;
-	    exit(EXIT_FAILURE);
+	    return EXIT_FAILURE;
         }
     }
     
@@ -337,7 +357,7 @@ int CLI::run(int argc, char **argv) {
                     print.export_gcode(outfile);
                 } catch (std::runtime_error &e) {
                     Slic3r::Log::error("CLI") << e.what() << std::endl;
-                    exit(EXIT_FAILURE);
+                    return EXIT_FAILURE;
                 }
                 Slic3r::Log::info("CLI") << "G-code exported to " << outfile << std::endl;
                 this->last_outfile = outfile;
@@ -355,7 +375,7 @@ int CLI::run(int argc, char **argv) {
         } else if (opt_key == "print") {
             if (this->models.size() > 1) {
                 Slic3r::Log::error("CLI") <<  "error: --print is not supported for multiple jobs" << std::endl;
-                exit(EXIT_FAILURE);
+                return EXIT_FAILURE;
             }
             
             // Get last sliced G-code or the manually supplied one
@@ -365,13 +385,13 @@ int CLI::run(int argc, char **argv) {
             
             if (gcode_file.empty()) {
                 Slic3r::Log::error("CLI") <<  "error: no G-code file to send; supply a model to slice or --gcode-file" << std::endl;
-                exit(EXIT_FAILURE);
+                return EXIT_FAILURE;
             }
 
             // Check serial port options
             if (!this->print_config.has("serial_port") || !this->print_config.has("serial_speed")) {
                 Slic3r::Log::error("CLI") <<  "error: missing required --serial-port and --serial-speed" << std::endl;
-                exit(EXIT_FAILURE);
+                return EXIT_FAILURE;
             }
 
             // Connect to printer
@@ -397,7 +417,7 @@ int CLI::run(int argc, char **argv) {
             boost::nowide::cout << "Print completed!" << std::endl;
         } else {
             Slic3r::Log::error("CLI") <<  "error: option not supported yet: " << opt_key << std::endl;
-            exit(EXIT_FAILURE);
+            return EXIT_FAILURE;
         }
     }
     
@@ -420,6 +440,7 @@ int CLI::run(int argc, char **argv) {
         wxEntry(argc, argv);
 #else
         Slic3r::Log::error("CLI") << "GUI support has not been built." << "\n";
+        return EXIT_FAILURE;
 #endif   
     }
     

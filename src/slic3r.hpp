@@ -4,12 +4,15 @@
 #include "ConfigBase.hpp"
 #include "IO.hpp"
 #include "Model.hpp"
+#include <vector>
+#include <string>
 
 namespace Slic3r {
 
 class CLI {
     public:
     int run(int argc, char **argv);
+    int run(const std::vector<std::string> &args);
 
     const FullPrintConfig& full_print_config_ref() { return this->full_print_config; }
     

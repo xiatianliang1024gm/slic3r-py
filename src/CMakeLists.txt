@@ -1,11 +1,14 @@
 cmake_minimum_required(VERSION 3.9 FATAL_ERROR)
 project (slic3r)
 
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
 option(Enable_GUI "Use the wxWidgets code in slic3r.cpp" OFF)
 option(GUI_BUILD_TESTS "Build tests for Slic3r GUI." OFF)
 option(SLIC3R_BUILD_TESTS "Build tests for libslic3r." ON)
 option(SLIC3R_STATIC "Build and link Slic3r statically." ON)
 option(BUILD_EXTRUDE_TIN "Build and link the extrude-tin application." OFF)
+option(SLIC3R_BUILD_PYTHON_MODULE "Build the experimental native Python module." OFF)
 option(PROFILE "Build with gprof profiling output." OFF)
 option(COVERAGE "Build with gcov code coverage profiling." OFF)
 option(SLIC3R_DEBUG "Build with Slic3r's debug output" OFF)
@@ -98,13 +101,13 @@ ELSE(CMAKE_HOST_APPLE)
 ENDIF(CMAKE_HOST_APPLE)
 
 
-if(SLIC3R_STATIC)
+if(SLIC3R_STATIC AND NOT SLIC3R_BUILD_PYTHON_MODULE)
     set(Boost_USE_STATIC_LIBS ON)
     set(Boost_USE_STATIC_RUNTIME ON)
-else(SLIC3R_STATIC)
+else()
     set(Boost_USE_STATIC_LIBS OFF)
     set(Boost_USE_STATIC_RUNTIME OFF)
-endif(SLIC3R_STATIC)
+endif()
 
 
 if (NOT GIT_VERSION STREQUAL "")
@@ -353,13 +356,13 @@ endif (${CMAKE_MAJOR_VERSION}.${CMAKE_MINOR_VERSION} VERSION_GREATER 3.10)
 
 
 
-if(SLIC3R_STATIC)
+if(SLIC3R_STATIC AND NOT SLIC3R_BUILD_PYTHON_MODULE)
     set(Boost_USE_STATIC_LIBS ON)
     set(Boost_USE_STATIC_RUNTIME ON)
-else(SLIC3R_STATIC)
+else()
     set(Boost_USE_STATIC_LIBS OFF)
     set(Boost_USE_STATIC_RUNTIME OFF)
-endif(SLIC3R_STATIC)
+endif()
 
 find_library(bsystem_l boost_system log)
 if(SLIC3R_STATIC)
@@ -514,6 +517,23 @@ ENDIF(wxWidgets_FOUND AND OPENGL_FOUND AND Enable_GUI)
 
 target_link_libraries (slic3r libslic3r ${LIBSLIC3R_DEPENDS})
 
+if (SLIC3R_BUILD_PYTHON_MODULE)
+    find_package(Python3 COMPONENTS Development.Module REQUIRED)
+    add_library(_slic3r_native MODULE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/python/slic3r_native.cpp
+        slic3r.cpp
+    )
+    target_compile_features(_slic3r_native PUBLIC cxx_std_14)
+    target_compile_definitions(_slic3r_native PRIVATE BUILD_TEST)
+    target_include_directories(_slic3r_native PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${SLIC3R_INCLUDES}
+        ${LIBSLIC3R_INCLUDES}
+    )
+    target_link_libraries(_slic3r_native PRIVATE libslic3r ${LIBSLIC3R_DEPENDS} Python3::Module)
+    set_target_properties(_slic3r_native PROPERTIES PREFIX "" OUTPUT_NAME "_slic3r_native")
+endif()
+
 if (BUILD_EXTRUDE_TIN)
     add_executable(extrude-tin utils/extrude-tin.cpp)
     set_target_properties(extrude-tin PROPERTIES LINK_SEARCH_START_STATIC 1)
@@ -589,5 +609,3 @@ endif()
 if (BUILD_EXTRUDE_TIN)
     target_link_libraries (extrude-tin libslic3r ${LIBSLIC3R_DEPENDS})
 endif()
-
-
